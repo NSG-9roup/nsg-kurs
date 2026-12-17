@@ -1,5 +1,33 @@
 [
   {
+    "id": "LOG-20261217-142111-DQW",
+    "report_type": "DQW",
+    "tanggal_bi": "17 Desember 2026",
+    "timestamp": "17/12/2026 14:21:11 WIB",
+    "recipients": [
+      "ferri@nabelsakha.com",
+      "samsul@nabelsakha.com"
+    ],
+    "status": "FAILED",
+    "status_code": 500,
+    "message": "Gagal mengirim [DQW]: Connection unexpectedly closed",
+    "duration_seconds": 0.25
+  },
+  {
+    "id": "LOG-20261217-142108-NSG",
+    "report_type": "NSG",
+    "tanggal_bi": "17 Desember 2026",
+    "timestamp": "17/12/2026 14:21:08 WIB",
+    "recipients": [
+      "ferri@nabelsakha.com",
+      "samsul@nabelsakha.com"
+    ],
+    "status": "FAILED",
+    "status_code": 500,
+    "message": "Gagal mengirim [NSG]: Connection unexpectedly closed",
+    "duration_seconds": 0.26
+  },
+  {
     "id": "LOG-20261217-135419-DQW",
     "report_type": "DQW",
     "tanggal_bi": "17 Desember 2026",
@@ -670,33 +698,5 @@
     "status_code": 200,
     "message": "Email [NSG] berhasil dikirim via SMTP dalam 1.71s",
     "duration_seconds": 1.71
-  },
-  {
-    "id": "LOG-20261116-080032-DQW",
-    "report_type": "DQW",
-    "tanggal_bi": "16 November 2026",
-    "timestamp": "16/11/2026 08:00:32 WIB",
-    "recipients": [
-      "ferri@nabelsakha.com",
-      "samsul@nabelsakha.com"
-    ],
-    "status": "SUCCESS",
-    "status_code": 200,
-    "message": "Email [DQW] berhasil dikirim via SMTP dalam 1.21s",
-    "duration_seconds": 1.21
-  },
-  {
-    "id": "LOG-20261116-080027-NSG",
-    "report_type": "NSG",
-    "tanggal_bi": "16 November 2026",
-    "timestamp": "16/11/2026 08:00:27 WIB",
-    "recipients": [
-      "ferri@nabelsakha.com",
-      "samsul@nabelsakha.com"
-    ],
-    "status": "SUCCESS",
-    "status_code": 200,
-    "message": "Email [NSG] berhasil dikirim via SMTP dalam 1.83s",
-    "duration_seconds": 1.83
   }
 ]
