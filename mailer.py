@@ -8,6 +8,7 @@ Format angka disesuaikan tanpa titik ribuan untuk kemudahan input data.
 
 import os
 import smtplib
+import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from datetime import datetime
@@ -274,21 +275,48 @@ Tanggal Rilis BI: {tanggal_bi}
     password = smtp_config['pass']
     use_tls = smtp_config.get('use_tls', True)
 
+    def _attempt_send(target_port):
+        stage = "connect"
+        server = None
+        try:
+            if target_port == 465:
+                server = smtplib.SMTP_SSL(host, target_port, timeout=30)
+                stage = "ehlo"
+                server.ehlo()
+            else:
+                server = smtplib.SMTP(host, target_port, timeout=30)
+                stage = "ehlo"
+                server.ehlo()
+                if use_tls:
+                    stage = "starttls"
+                    server.starttls()
+                    stage = "ehlo_tls"
+                    server.ehlo()
+
+            stage = "login"
+            server.login(user, password)
+            stage = "sendmail"
+            server.sendmail(user, recipients_list, msg.as_string())
+            stage = "quit"
+            server.quit()
+        except Exception as err:
+            if server is not None:
+                try:
+                    server.close()
+                except Exception:
+                    pass
+            raise RuntimeError(f"SMTP stage '{stage}' (port {target_port}): {err}") from err
+
     print(f"[Mailer - {report_type}] Menghubungkan ke {host}:{port} (Penerima: {', '.join(recipients_list)})...")
-    
-    if port == 465:
-        server = smtplib.SMTP_SSL(host, port, timeout=30)
-        server.ehlo()
-    else:
-        server = smtplib.SMTP(host, port, timeout=30)
-        server.ehlo()
-        if use_tls:
-            server.starttls()
-            server.ehlo()
-    
-    server.login(user, password)
-    server.sendmail(user, recipients_list, msg.as_string())
-    server.quit()
+    try:
+        _attempt_send(port)
+    except RuntimeError as first_err:
+        print(f"[Mailer - {report_type}] Percobaan pertama gagal -> {first_err}")
+        fallback_port = 465 if port != 465 else 587
+        print(f"[Mailer - {report_type}] Mencoba ulang via port {fallback_port} dalam 2 detik...")
+        time.sleep(2)
+        _attempt_send(fallback_port)
+
     print(f"[Mailer - {report_type}] Sukses terkirim ke {', '.join(recipients_list)}!")
     return True
 
