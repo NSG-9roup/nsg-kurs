@@ -227,7 +227,8 @@ def send_kurs_email(data, recipient_email, smtp_config, subject=None, report_typ
     msg = MIMEMultipart('alternative')
     msg['Subject'] = subject
     from_name = smtp_config.get('from_name', 'Sistem Kurs Nabel Sakha')
-    msg['From'] = f"{from_name} <{smtp_config['user']}>"
+    from_email = (smtp_config.get('from_email') or '').strip() or smtp_config['user']
+    msg['From'] = f"{from_name} <{from_email}>"
     msg['To'] = ", ".join(recipients_list)
 
     rates = data.get('rates', {})
@@ -296,7 +297,7 @@ Tanggal Rilis BI: {tanggal_bi}
             stage = "login"
             server.login(user, password)
             stage = "sendmail"
-            server.sendmail(user, recipients_list, msg.as_string())
+            server.sendmail(from_email, recipients_list, msg.as_string())
             stage = "quit"
             server.quit()
         except Exception as err:

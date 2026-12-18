@@ -16,6 +16,7 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", 587))
 SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASS = os.getenv("SMTP_PASS", "")
 FROM_NAME = os.getenv("FROM_NAME", "Laporan Kurs - Nabel Sakha Group")
+FROM_EMAIL = os.getenv("FROM_EMAIL", "")
 USE_TLS = os.getenv("USE_TLS", "true").lower() in ("true", "1", "yes")
 
 # Target Penerima Email
@@ -30,5 +31,6 @@ def get_smtp_config():
         "user": SMTP_USER,
         "pass": SMTP_PASS,
         "from_name": FROM_NAME,
+        "from_email": FROM_EMAIL,
         "use_tls": USE_TLS
     }
