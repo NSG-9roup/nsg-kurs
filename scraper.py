@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 
 TARGET_CURRENCIES = ['AUD', 'CNY', 'EUR', 'GBP', 'JPY', 'KRW', 'SGD', 'USD']
@@ -128,6 +129,54 @@ def save_history(date_str, rates):
     with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
         json.dump(trimmed, f, indent=2, ensure_ascii=False)
 
+def _build_rate_entry(code, unit, raw_jual, raw_beli, prev_rates):
+    """Menormalisasi nilai kurs dan menghitung tren terhadap hari sebelumnya."""
+    jual = raw_jual / unit
+    beli = raw_beli / unit
+    tengah = (jual + beli) / 2.0
+
+    delta = 0.0
+    delta_pct = 0.0
+    trend_icon = '-'
+    trend_class = 'neutral'
+    trend_text = 'Tetap'
+
+    if code in prev_rates:
+        prev_tengah = prev_rates[code].get('tengah', tengah)
+        delta = tengah - prev_tengah
+        if prev_tengah > 0:
+            delta_pct = (delta / prev_tengah) * 100
+
+        if delta > 0.005:
+            trend_icon = '▲'
+            trend_class = 'up'
+            trend_text = f"+{format_idr(delta)} (+{delta_pct:.2f}%)"
+        elif delta < -0.005:
+            trend_icon = '▼'
+            trend_class = 'down'
+            trend_text = f"{format_idr(delta)} ({delta_pct:.2f}%)"
+        else:
+            trend_icon = '■'
+            trend_class = 'flat'
+            trend_text = "0,00 (0,00%)"
+
+    return {
+        'jual': round(jual, 2),
+        'jual_str': format_idr(round(jual, 2)),
+        'jual_sap': format_sap(round(jual, 2)),
+        'beli': round(beli, 2),
+        'beli_str': format_idr(round(beli, 2)),
+        'beli_sap': format_sap(round(beli, 2)),
+        'tengah': round(tengah, 2),
+        'tengah_str': format_idr(round(tengah, 2)),
+        'tengah_sap': format_sap(round(tengah, 2)),
+        'delta': round(delta, 2),
+        'delta_pct': round(delta_pct, 2),
+        'trend_icon': trend_icon,
+        'trend_class': trend_class,
+        'trend_text': trend_text
+    }
+
 def parse_rates_from_html(html, prev_rates):
     """Mengekstrak tabel kurs dari HTML BI dan menghitung tren."""
     rates = {}
@@ -142,56 +191,64 @@ def parse_rates_from_html(html, prev_rates):
                     code = clean[0]
                     raw_unit = clean[1].replace('.', '').replace(',', '.')
                     unit = float(raw_unit) if raw_unit else 1.0
-
                     raw_jual = float(clean[2].replace('.', '').replace(',', '.'))
                     raw_beli = float(clean[3].replace('.', '').replace(',', '.'))
-
-                    jual = raw_jual / unit
-                    beli = raw_beli / unit
-                    tengah = (jual + beli) / 2.0
-
-                    delta = 0.0
-                    delta_pct = 0.0
-                    trend_icon = '-'
-                    trend_class = 'neutral'
-                    trend_text = 'Tetap'
-
-                    if code in prev_rates:
-                        prev_tengah = prev_rates[code].get('tengah', tengah)
-                        delta = tengah - prev_tengah
-                        if prev_tengah > 0:
-                            delta_pct = (delta / prev_tengah) * 100
-
-                        if delta > 0.005:
-                            trend_icon = '▲'
-                            trend_class = 'up'
-                            trend_text = f"+{format_idr(delta)} (+{delta_pct:.2f}%)"
-                        elif delta < -0.005:
-                            trend_icon = '▼'
-                            trend_class = 'down'
-                            trend_text = f"{format_idr(delta)} ({delta_pct:.2f}%)"
-                        else:
-                            trend_icon = '■'
-                            trend_class = 'flat'
-                            trend_text = "0,00 (0,00%)"
-
-                    rates[code] = {
-                        'jual': round(jual, 2),
-                        'jual_str': format_idr(round(jual, 2)),
-                        'jual_sap': format_sap(round(jual, 2)),
-                        'beli': round(beli, 2),
-                        'beli_str': format_idr(round(beli, 2)),
-                        'beli_sap': format_sap(round(beli, 2)),
-                        'tengah': round(tengah, 2),
-                        'tengah_str': format_idr(round(tengah, 2)),
-                        'tengah_sap': format_sap(round(tengah, 2)),
-                        'delta': round(delta, 2),
-                        'delta_pct': round(delta_pct, 2),
-                        'trend_icon': trend_icon,
-                        'trend_class': trend_class,
-                        'trend_text': trend_text
-                    }
+                    rates[code] = _build_rate_entry(code, unit, raw_jual, raw_beli, prev_rates)
     return rates
+
+def fetch_bi_webservice(target_date=None, timeout=30):
+    """Mengambil data kurs resmi langsung dari Web Service XML Bank Indonesia (wskursbi.asmx)."""
+    now_wib = target_date or datetime.now(WIB)
+    tgl_param = now_wib.strftime('%Y-%m-%d')
+    ws_url = f"https://www.bi.go.id/biwebservice/wskursbi.asmx/getSubKursLokal2?tgl={tgl_param}"
+
+    xml_txt = ""
+    try:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        req = urllib.request.Request(ws_url, headers=HEADERS)
+        with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
+            xml_txt = resp.read().decode('utf-8', errors='ignore')
+    except Exception as e:
+        print(f"[Scraper] WebService urllib gagal: {e}")
+
+    if not xml_txt or '<Table' not in xml_txt:
+        try:
+            res = subprocess.run(
+                ["curl", "-sLk", "--max-time", str(timeout), "-A", HEADERS['User-Agent'], ws_url],
+                capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=timeout + 5
+            )
+            if res.returncode == 0 and res.stdout:
+                xml_txt = res.stdout
+        except Exception as e:
+            print(f"[Scraper] WebService curl gagal: {e}")
+
+    if not xml_txt or '<Table' not in xml_txt:
+        return None, {}
+
+    try:
+        root = ET.fromstring(xml_txt)
+    except Exception as e:
+        print(f"[Scraper] Gagal parse XML WebService BI: {e}")
+        return None, {}
+
+    bulan_id = list(MONTH_MAP.keys())[now_wib.month - 1].capitalize()
+    bi_date = f"{now_wib.day} {bulan_id} {now_wib.year}"
+    history = load_history()
+    prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
+    prev_rates = history[prev_dates[-1]] if prev_dates else {}
+
+    rates = {}
+    for tbl in root.findall('.//Table'):
+        code = (tbl.findtext('mts_subkurslokal') or '').strip()
+        if code in TARGET_CURRENCIES:
+            unit = float(tbl.findtext('nil_subkurslokal') or '1')
+            raw_jual = float(tbl.findtext('jual_subkurslokal') or '0')
+            raw_beli = float(tbl.findtext('beli_subkurslokal') or '0')
+            rates[code] = _build_rate_entry(code, unit, raw_jual, raw_beli, prev_rates)
+
+    return bi_date, rates
 
 def fetch_bi_html_curl(timeout=35):
     """Fallback mengambil HTML BI menggunakan curl (TLS/HTTP2 berbeda dari urllib)."""
@@ -285,6 +342,14 @@ def get_latest_kurs_data():
                     prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
                     prev_rates = history[prev_dates[-1]] if prev_dates else {}
                     rates = parse_rates_from_html(chrome_html, prev_rates)
+
+    # Fallback ke-4: Web Service XML resmi Bank Indonesia (wskursbi.asmx)
+    if not rates:
+        print("[Scraper] Mencoba Web Service XML resmi BI (wskursbi.asmx)...")
+        ws_date, ws_rates = fetch_bi_webservice()
+        if ws_rates:
+            bi_date = ws_date
+            rates = ws_rates
 
     # Simpan hasil scraping hari ini ke histori secara kronologis
     if not rates:
