@@ -308,6 +308,85 @@ def fetch_bi_html_chrome(timeout=45):
         print(f"[Scraper] Fallback headless Chrome gagal: {e}")
     return ""
 
+def fetch_free_id_proxies(limit=25):
+    """Mengambil daftar proxy gratis ber-IP Indonesia dari ProxyScrape & GeoNode."""
+    proxies = []
+    sources = [
+        "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&country=ID&ssl=yes&anonymity=all",
+        "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&country=ID&ssl=all&anonymity=all",
+    ]
+    for url in sources:
+        try:
+            res = subprocess.run(
+                ["curl", "-sLk", "--max-time", "10", url],
+                capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=15
+            )
+            if res.returncode == 0 and res.stdout:
+                for line in res.stdout.splitlines():
+                    p = line.strip()
+                    if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$', p) and p not in proxies:
+                        proxies.append(p)
+        except Exception:
+            pass
+        if len(proxies) >= limit:
+            break
+
+    if len(proxies) < limit:
+        try:
+            geo_url = f"https://proxylist.geonode.com/api/proxy-list?country=ID&limit={limit}&sort_by=lastChecked&sort_type=desc"
+            res = subprocess.run(
+                ["curl", "-sLk", "--max-time", "10", geo_url],
+                capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=15
+            )
+            if res.returncode == 0 and res.stdout:
+                data = json.loads(res.stdout)
+                for item in data.get("data", []):
+                    ip, port = item.get("ip"), item.get("port")
+                    if ip and port:
+                        p = f"{ip}:{port}"
+                        if p not in proxies:
+                            proxies.append(p)
+        except Exception:
+            pass
+
+    return proxies[:limit]
+
+def fetch_bi_via_free_id_proxy(target_date=None, per_proxy_timeout=6):
+    """Mencoba mengambil data kurs BI melalui daftar proxy gratis ber-IP Indonesia."""
+    now_wib = target_date or datetime.now(WIB)
+    tgl_param = now_wib.strftime('%Y-%m-%d')
+    ws_url = f"https://www.bi.go.id/biwebservice/wskursbi.asmx/getSubKursLokal2?tgl={tgl_param}"
+
+    proxies = fetch_free_id_proxies(limit=25)
+    print(f"[Scraper] Ditemukan {len(proxies)} kandidat proxy ID. Menguji satu per satu...")
+    for idx, proxy in enumerate(proxies, 1):
+        try:
+            res = subprocess.run(
+                ["curl", "-sLk", "--proxy", f"http://{proxy}", "--max-time", str(per_proxy_timeout), "-A", HEADERS['User-Agent'], ws_url],
+                capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=per_proxy_timeout + 3
+            )
+            if res.returncode == 0 and res.stdout and '<Table' in res.stdout:
+                root = ET.fromstring(res.stdout)
+                bulan_id = list(MONTH_MAP.keys())[now_wib.month - 1].capitalize()
+                bi_date = f"{now_wib.day} {bulan_id} {now_wib.year}"
+                history = load_history()
+                prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
+                prev_rates = history[prev_dates[-1]] if prev_dates else {}
+                rates = {}
+                for tbl in root.findall('.//Table'):
+                    code = (tbl.findtext('mts_subkurslokal') or '').strip()
+                    if code in TARGET_CURRENCIES:
+                        unit = float(tbl.findtext('nil_subkurslokal') or '1')
+                        raw_jual = float(tbl.findtext('jual_subkurslokal') or '0')
+                        raw_beli = float(tbl.findtext('beli_subkurslokal') or '0')
+                        rates[code] = _build_rate_entry(code, unit, raw_jual, raw_beli, prev_rates)
+                if rates:
+                    print(f"[Scraper] Sukses tembus BI lewat proxy #{idx} ({proxy})!")
+                    return bi_date, rates
+        except Exception:
+            continue
+    return None, {}
+
 def get_latest_kurs_data():
     """
     Fungsi utama untuk scraping data kurs BI, normalisasi, dan kalkulasi tren.
@@ -321,31 +400,16 @@ def get_latest_kurs_data():
 
     rates = parse_rates_from_html(html, prev_rates)
 
-    # Jika urllib tidak mendapat tabel kurs, coba fallback via curl
+    # Jika akses langsung ditolak (IP luar negeri), langsung cari & pakai proxy gratis IP Indonesia
     if not rates:
-        title_m = re.search(r'<title[^>]*>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
-        title_txt = title_m.group(1).strip() if title_m else "No Title"
-        print(f"[Scraper] Tabel kurs tidak ditemukan via urllib (len={len(html)}, title='{title_txt}'). Mencoba fallback curl...")
-        curl_html = fetch_bi_html_curl()
-        if curl_html:
-            bi_date = parse_bi_date(curl_html)
-            prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
-            prev_rates = history[prev_dates[-1]] if prev_dates else {}
-            rates = parse_rates_from_html(curl_html, prev_rates)
-            if not rates:
-                c_title_m = re.search(r'<title[^>]*>(.*?)</title>', curl_html, re.IGNORECASE | re.DOTALL)
-                c_title = c_title_m.group(1).strip() if c_title_m else "No Title"
-                print(f"[Scraper] Fallback curl juga tidak menemukan tabel (len={len(curl_html)}, title='{c_title}'). Mencoba headless Chrome...")
-                chrome_html = fetch_bi_html_chrome()
-                if chrome_html:
-                    bi_date = parse_bi_date(chrome_html)
-                    prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
-                    prev_rates = history[prev_dates[-1]] if prev_dates else {}
-                    rates = parse_rates_from_html(chrome_html, prev_rates)
+        print("[Scraper] Akses langsung ditolak BI. Langsung mencari proxy gratis IP Indonesia...")
+        p_date, p_rates = fetch_bi_via_free_id_proxy()
+        if p_rates:
+            bi_date = p_date
+            rates = p_rates
 
-    # Fallback ke-4: Web Service XML resmi Bank Indonesia (wskursbi.asmx)
+    # Fallback terakhir: curl / Chrome / XML langsung jika proxy tidak ada yang tembus
     if not rates:
-        print("[Scraper] Mencoba Web Service XML resmi BI (wskursbi.asmx)...")
         ws_date, ws_rates = fetch_bi_webservice()
         if ws_rates:
             bi_date = ws_date
