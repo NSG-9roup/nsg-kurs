@@ -10,6 +10,7 @@ import ssl
 import re
 import json
 import os
+import subprocess
 import time
 from datetime import datetime, timezone, timedelta
 
@@ -126,35 +127,9 @@ def save_history(date_str, rates):
     with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
         json.dump(trimmed, f, indent=2, ensure_ascii=False)
 
-def get_latest_kurs_data():
-    """
-    Fungsi utama untuk scraping data kurs BI, normalisasi, dan kalkulasi tren.
-    Returns:
-        dict: {
-            'tanggal_bi': str,
-            'timestamp': str,
-            'rates': {
-                'USD': {
-                    'jual': float, 'jual_str': str,
-                    'beli': float, 'beli_str': str,
-                    'tengah': float, 'tengah_str': str,
-                    'delta': float, 'delta_pct': float,
-                    'trend_icon': str, 'trend_class': str, 'trend_text': str
-                },
-                ...
-            }
-        }
-    """
-    html = fetch_bi_html()
-    bi_date = parse_bi_date(html)
-    
+def parse_rates_from_html(html, prev_rates):
+    """Mengekstrak tabel kurs dari HTML BI dan menghitung tren."""
     rates = {}
-    history = load_history()
-    # Dapatkan kurs tanggal terakhir sebelum tanggal ini (kronologis)
-    prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
-    prev_rates = history[prev_dates[-1]] if prev_dates else {}
-
-    # Cari tabel kurs di dalam HTML
     for m in re.finditer(r'<table[^>]*>(.*?)</table>', html, re.DOTALL | re.IGNORECASE):
         table_content = m.group(1)
         if 'Kurs Jual' in table_content and 'USD' in table_content:
@@ -164,19 +139,16 @@ def get_latest_kurs_data():
                 clean = [re.sub(r'<[^>]+>', '', td).replace('&nbsp;', ' ').replace('\xa0', ' ').strip() for td in tds]
                 if clean and clean[0] in TARGET_CURRENCIES:
                     code = clean[0]
-                    # Sanitasi nilai unit (misal '100,00' atau '1')
                     raw_unit = clean[1].replace('.', '').replace(',', '.')
                     unit = float(raw_unit) if raw_unit else 1.0
 
                     raw_jual = float(clean[2].replace('.', '').replace(',', '.'))
                     raw_beli = float(clean[3].replace('.', '').replace(',', '.'))
 
-                    # Normalisasi per 1 satuan (khusus JPY dibagi 100)
                     jual = raw_jual / unit
                     beli = raw_beli / unit
                     tengah = (jual + beli) / 2.0
 
-                    # Hitung tren (selisih terhadap hari sebelumnya)
                     delta = 0.0
                     delta_pct = 0.0
                     trend_icon = '-'
@@ -218,6 +190,59 @@ def get_latest_kurs_data():
                         'trend_class': trend_class,
                         'trend_text': trend_text
                     }
+    return rates
+
+def fetch_bi_html_curl(timeout=35):
+    """Fallback mengambil HTML BI menggunakan curl (TLS/HTTP2 berbeda dari urllib)."""
+    try:
+        res = subprocess.run(
+            [
+                "curl", "-sLk", "--max-time", str(timeout),
+                "-A", HEADERS['User-Agent'],
+                "-H", f"Accept: {HEADERS['Accept']}",
+                "-H", f"Accept-Language: {HEADERS['Accept-Language']}",
+                BI_URL,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=timeout + 5,
+        )
+        if res.returncode == 0 and res.stdout:
+            return res.stdout
+    except Exception as e:
+        print(f"[Scraper] Fallback curl gagal: {e}")
+    return ""
+
+def get_latest_kurs_data():
+    """
+    Fungsi utama untuk scraping data kurs BI, normalisasi, dan kalkulasi tren.
+    """
+    html = fetch_bi_html()
+    bi_date = parse_bi_date(html)
+
+    history = load_history()
+    prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
+    prev_rates = history[prev_dates[-1]] if prev_dates else {}
+
+    rates = parse_rates_from_html(html, prev_rates)
+
+    # Jika urllib tidak mendapat tabel kurs, coba fallback via curl
+    if not rates:
+        title_m = re.search(r'<title[^>]*>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
+        title_txt = title_m.group(1).strip() if title_m else "No Title"
+        print(f"[Scraper] Tabel kurs tidak ditemukan via urllib (len={len(html)}, title='{title_txt}'). Mencoba fallback curl...")
+        curl_html = fetch_bi_html_curl()
+        if curl_html:
+            bi_date = parse_bi_date(curl_html)
+            prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
+            prev_rates = history[prev_dates[-1]] if prev_dates else {}
+            rates = parse_rates_from_html(curl_html, prev_rates)
+            if not rates:
+                c_title_m = re.search(r'<title[^>]*>(.*?)</title>', curl_html, re.IGNORECASE | re.DOTALL)
+                c_title = c_title_m.group(1).strip() if c_title_m else "No Title"
+                print(f"[Scraper] Fallback curl juga tidak menemukan tabel (len={len(curl_html)}, title='{c_title}').")
 
     # Simpan hasil scraping hari ini ke histori secara kronologis
     if not rates:

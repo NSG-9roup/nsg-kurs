@@ -41,7 +41,7 @@ jobs:
           FROM_NAME: ${{ secrets.FROM_NAME }}
           FROM_EMAIL: ${{ secrets.FROM_EMAIL }}
         run: |
-          python main.py --poll
+          python -u main.py --poll
 
       - name: Simpan Riwayat Kurs & Log Audit (Commit data/)
         if: always()
