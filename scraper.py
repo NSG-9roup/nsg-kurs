@@ -10,6 +10,7 @@ import ssl
 import re
 import json
 import os
+import shutil
 import subprocess
 import time
 from datetime import datetime, timezone, timedelta
@@ -215,6 +216,41 @@ def fetch_bi_html_curl(timeout=35):
         print(f"[Scraper] Fallback curl gagal: {e}")
     return ""
 
+def fetch_bi_html_chrome(timeout=45):
+    """Fallback ke-3: mengambil DOM halaman BI menggunakan headless Chrome (menembus JS/WAF challenge)."""
+    chrome_bin = None
+    for candidate in ("google-chrome", "chromium", "chromium-browser"):
+        found = shutil.which(candidate)
+        if found:
+            chrome_bin = found
+            break
+    if not chrome_bin:
+        return ""
+
+    try:
+        res = subprocess.run(
+            [
+                chrome_bin,
+                "--headless=new",
+                "--no-sandbox",
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                f"--user-agent={HEADERS['User-Agent']}",
+                "--dump-dom",
+                BI_URL,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=timeout,
+        )
+        if res.returncode == 0 and res.stdout:
+            return res.stdout
+    except Exception as e:
+        print(f"[Scraper] Fallback headless Chrome gagal: {e}")
+    return ""
+
 def get_latest_kurs_data():
     """
     Fungsi utama untuk scraping data kurs BI, normalisasi, dan kalkulasi tren.
@@ -242,7 +278,13 @@ def get_latest_kurs_data():
             if not rates:
                 c_title_m = re.search(r'<title[^>]*>(.*?)</title>', curl_html, re.IGNORECASE | re.DOTALL)
                 c_title = c_title_m.group(1).strip() if c_title_m else "No Title"
-                print(f"[Scraper] Fallback curl juga tidak menemukan tabel (len={len(curl_html)}, title='{c_title}').")
+                print(f"[Scraper] Fallback curl juga tidak menemukan tabel (len={len(curl_html)}, title='{c_title}'). Mencoba headless Chrome...")
+                chrome_html = fetch_bi_html_chrome()
+                if chrome_html:
+                    bi_date = parse_bi_date(chrome_html)
+                    prev_dates = [d for d in sorted(history.keys(), key=parse_date_key) if d != bi_date]
+                    prev_rates = history[prev_dates[-1]] if prev_dates else {}
+                    rates = parse_rates_from_html(chrome_html, prev_rates)
 
     # Simpan hasil scraping hari ini ke histori secara kronologis
     if not rates:

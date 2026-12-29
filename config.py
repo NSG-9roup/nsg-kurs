@@ -21,8 +21,8 @@ USE_TLS = os.getenv("USE_TLS", "true").lower() in ("true", "1", "yes")
 
 # Target Penerima Email
 # Default uji coba ke Samsul, nanti bisa diubah ke Ferrian
-RECIPIENT_EMAIL = os.getenv("RECIPIENT_EMAIL", "samsul@nabelsakha.com")
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "samsul@nabelsakha.com")
+RECIPIENT_EMAIL = os.getenv("RECIPIENT_EMAIL") or "samsul@nabelsakha.com"
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL") or "samsul@nabelsakha.com"
 
 def get_smtp_config():
     return {
