@@ -220,8 +220,10 @@ def get_latest_kurs_data():
                     }
 
     # Simpan hasil scraping hari ini ke histori secara kronologis
-    if rates:
-        save_history(bi_date, rates)
+    if not rates:
+        raise RuntimeError("Tabel kurs tidak ditemukan di halaman BI (kemungkinan halaman sedang pemeliharaan atau akses dibatasi).")
+
+    save_history(bi_date, rates)
 
     now_wib = datetime.now(WIB)
     return {

@@ -232,6 +232,8 @@ def send_kurs_email(data, recipient_email, smtp_config, subject=None, report_typ
     msg['To'] = ", ".join(recipients_list)
 
     rates = data.get('rates', {})
+    if not rates:
+        raise ValueError("Data kurs kosong, pengiriman email dibatalkan.")
     tanggal_bi = data.get('tanggal_bi', '')
     today_formatted = datetime.now().strftime("%d/%m/%Y")
     dashboard_url = os.environ.get('DASHBOARD_URL', 'https://nsg-9roup.github.io/nsg-kurs/')

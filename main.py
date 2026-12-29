@@ -126,6 +126,14 @@ def run_immediate_send(data=None, recipient=None, report_types=None, force=False
         # Gunakan data yang sudah diambil agar tidak memanggil website BI dua kali
         sync_data(latest_data=data)
 
+    if not data or not data.get('rates'):
+        duration = time.time() - start_time
+        err_msg = "Data kurs kosong (tabel kurs BI tidak tersedia)."
+        print(f"[!] {err_msg}")
+        for rtype in report_types:
+            record_audit_log(data.get('tanggal_bi', 'N/A') if data else "N/A", target, "FAILED", err_msg, duration, report_type=rtype)
+        return False
+
     print(f"[+] Data BI: {data['tanggal_bi']} ({data['timestamp']})")
     for code, val in data['rates'].items():
         print(f"    - {code:4} | Jual: {val['jual_str']} | Beli: {val['beli_str']} | Tengah: {val['tengah_str']} | Tren: {val['trend_text']}")
@@ -211,7 +219,7 @@ def run_smart_polling(max_minutes=45, interval_seconds=300):
             print(f"    Tanggal di BI saat ini : '{bi_date}'")
             print(f"    Target tanggal hari ini: '{today_str}'")
 
-            if today_str.lower() in bi_date.lower():
+            if today_str.lower() in bi_date.lower() and data.get('rates'):
                 print(f"[+] DATA HARI INI TELAH TERBIT! Mengirim email NSG & DQW sekarang...")
                 return run_immediate_send(data=data, report_types=["NSG", "DQW"])
             else:
