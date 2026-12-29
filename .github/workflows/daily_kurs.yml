@@ -7,7 +7,12 @@ on:
     # Jadwal Cadangan Pagi: Senin s/d Jumat pukul 01:20 UTC (08:20 WIB)
     - cron: '20 1 * * 1-5'
   workflow_dispatch:
-    # Memungkinkan tombol "Run workflow" manual di GitHub Actions kapanpun
+    inputs:
+      test_scraper:
+        description: 'Tes ambil data BI saja (tanpa kirim email)'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   run-kurs-reporter:
@@ -41,7 +46,11 @@ jobs:
           FROM_NAME: ${{ secrets.FROM_NAME }}
           FROM_EMAIL: ${{ secrets.FROM_EMAIL }}
         run: |
-          python -u main.py --poll
+          if [ "${{ inputs.test_scraper }}" = "true" ]; then
+            python -u scraper.py
+          else
+            python -u main.py --poll
+          fi
 
       - name: Simpan Riwayat Kurs & Log Audit (Commit data/)
         if: always()
