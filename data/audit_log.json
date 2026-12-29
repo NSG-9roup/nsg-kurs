@@ -1,5 +1,33 @@
 [
   {
+    "id": "LOG-20261229-094624-DQW",
+    "report_type": "DQW",
+    "tanggal_bi": "N/A",
+    "timestamp": "29/12/2026 09:46:24 WIB",
+    "recipients": [
+      "ferri@nabelsakha.com",
+      "samsul@nabelsakha.com"
+    ],
+    "status": "FAILED",
+    "status_code": 500,
+    "message": "Gagal mengambil data dari Bank Indonesia: Tabel kurs tidak ditemukan di halaman BI (kemungkinan halaman sedang pemeliharaan atau akses dibatasi).",
+    "duration_seconds": 0.94
+  },
+  {
+    "id": "LOG-20261229-094624-NSG",
+    "report_type": "NSG",
+    "tanggal_bi": "N/A",
+    "timestamp": "29/12/2026 09:46:24 WIB",
+    "recipients": [
+      "ferri@nabelsakha.com",
+      "samsul@nabelsakha.com"
+    ],
+    "status": "FAILED",
+    "status_code": 500,
+    "message": "Gagal mengambil data dari Bank Indonesia: Tabel kurs tidak ditemukan di halaman BI (kemungkinan halaman sedang pemeliharaan atau akses dibatasi).",
+    "duration_seconds": 0.94
+  },
+  {
     "id": "LOG-20261228-080036-DQW",
     "report_type": "DQW",
     "tanggal_bi": "28 Desember 2026",
